@@ -22,6 +22,8 @@ Each phase owns its implementation and acceptance evidence. See [project status]
 - **Dependencies.** Node.js LTS and TypeScript.
 - **Completion conditions.** Server checks pass and status records the verified entry point.
 
+Results are recorded in the [Phase 01 verification record](phases/PHASE_01.md).
+
 ## Phase 02 — PostgreSQL and migrations
 
 - **Objective.** Establish durable storage and safe schema evolution.

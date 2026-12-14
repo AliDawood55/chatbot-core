@@ -8,3 +8,9 @@
 - Inject secrets through the deployment environment or secret store. Use least-privilege roles. Audit security events with access controls and retention. Exclude credentials, raw session tokens and message content from logs.
 
 Review the [threat model](THREAT_MODEL.md) as trust boundaries change.
+
+## Phase 01 controls and limits
+
+The backend binds to loopback by default and serves plain HTTP locally. Application responses use CSP, frame denial, MIME sniff prevention, no-referrer, and no-store headers. JSON readers enforce a UTF-8 media type and byte limits. Native header and request timeouts bound incomplete requests. Request logs include ID, method, status, outcome, and elapsed time. URLs, query data, authorization, cookies, payloads, and exception details are excluded.
+
+Treat the listener as a local development service. TLS, HSTS at the HTTPS boundary, authentication, CSRF, rate limiting, and audit logging belong to later phases.
