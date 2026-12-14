@@ -2,5 +2,14 @@
   "name": "@chatbot-core/backend",
   "version": "0.0.1",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "typescript": "6.0.3"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node --env-file-if-exists=../../.env dist/index.js",
+    "test": "npm run build && node --test tests/*.test.mjs"
+  }
 }

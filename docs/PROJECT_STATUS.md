@@ -1,8 +1,8 @@
 # Project status
 
-Phase 00 foundation is complete locally as of 2026-12-15. Phase 01 can start from the verified baseline. See the [Phase 00 checklist](phases/PHASE_00.md) and [roadmap](ROADMAP.md).
+Phase 01 is complete on `feature/native-http-server` as of 2026-12-15. The backend entry point is `apps/backend/src/index.ts`. The TypeScript build, 13 automated tests, and HTTP smoke checks passed. See the [Phase 01 verification record](phases/PHASE_01.md) for evidence and the [roadmap](ROADMAP.md) for Phase 02.
 
-## Verification
+## Phase 00 verification
 
 - Compared all 71 requested directories and required files against the brief. Confirmed tracked empty-directory placeholders.
 - Parsed all six JSON files and resolved all four workspaces using `npm.cmd pkg get name --workspaces`.
@@ -14,4 +14,4 @@ Phase 00 foundation is complete locally as of 2026-12-15. Phase 01 can start fro
 
 GitHub CLI was unavailable. Remote creation, publication and visibility checks are pending. See the [private remote commands](development/GIT_WORKFLOW.md).
 
-Application builds, runtime checks, container execution, CI and application tests are outside the foundation. Phase 01 introduces the native server and its first runnable checks.
+Phase 02 can begin from this backend foundation once PostgreSQL tooling is available. Database readiness, container runtime verification and CI remain pending.
