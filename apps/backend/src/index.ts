@@ -1,21 +1,29 @@
 import { loadConfig } from './config/env.js';
 import { createShutdown, startServer } from './core/lifecycle.js';
 import { writeLog } from './core/logger.js';
+import { loadDatabaseConfig } from './database/config.js';
+import { createDatabase } from './database/pool.js';
+import type { Database } from './database/pool.js';
 import { createHttpServer } from './http/server.js';
 
 async function main(): Promise<void> {
   let config;
+  let database: Database | undefined;
   try {
     config = loadConfig();
+    if (process.env.DB_RUNTIME_PASSWORD) database = createDatabase(loadDatabaseConfig('runtime'));
   } catch (error) {
     writeLog({ event: 'server.config_invalid', message: (error as Error).message });
     process.exitCode = 1;
     return;
   }
 
-  const server = createHttpServer(config);
-  const address = await startServer(server, config);
-  const shutdown = createShutdown(server, config.shutdownTimeoutMs);
+  const server = createHttpServer(config, database ? { checkReadiness: database.checkConnectivity } : {});
+  const shutdown = createShutdown(server, config.shutdownTimeoutMs, database?.close);
+  const address = await startServer(server, config).catch(async (error: unknown) => {
+    await database?.close();
+    throw error;
+  });
   writeLog({ event: 'server.listening', host: address.address, port: address.port });
 
   async function stop(reason: string): Promise<void> {

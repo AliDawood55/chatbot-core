@@ -9,4 +9,8 @@ Prohibited choices include Express, NestJS, Fastify, Prisma, Sequelize, TypeORM,
 - `typescript@6.0.3` (Apache-2.0) supplies strict type checking and JavaScript emission. Node's built-in type stripping alone provides no static type check. The compiler's Node.js engine range includes Node 24.
 - `@types/node@24.19.5` (MIT) supplies declarations maintained for the Node 24 line. It pulls in `undici-types` for native web APIs. Handwritten platform declarations would duplicate that maintenance.
 
-Both packages are backend development dependencies pinned in the npm lockfile. The backend uses only Node.js modules at runtime.
+Both packages are backend development dependencies pinned in the npm lockfile.
+
+## Phase 02 dependency review
+
+`pg@8.23.1` is the pinned PostgreSQL driver. It supports Node.js 24, pooling, parameter binding and explicit SQL transactions. Node.js has no native PostgreSQL client. `@types/pg@8.23.1` supplies development-only declarations. Migration discovery, ordering, locking and history remain project-owned.

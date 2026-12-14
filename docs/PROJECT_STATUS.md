@@ -1,6 +1,6 @@
 # Project status
 
-Phase 01 is complete on `feature/native-http-server` as of 2026-12-15. The backend entry point is `apps/backend/src/index.ts`. The TypeScript build, 13 automated tests, and HTTP smoke checks passed. See the [Phase 01 verification record](phases/PHASE_01.md) for evidence and the [roadmap](ROADMAP.md) for Phase 02.
+Phase 02 is complete on `feature/postgresql` as of 2026-12-15. PostgreSQL 18.7 connectivity, migration behavior, persistence on restart and HTTP readiness passed isolated verification. The build and all 16 unit and HTTP tests passed. See the [Phase 02 verification record](phases/PHASE_02.md) and the previous [Phase 01 verification record](phases/PHASE_01.md).
 
 ## Phase 00 verification
 
@@ -10,8 +10,6 @@ Phase 01 is complete on `feature/native-http-server` as of 2026-12-15. The backe
 - Verified representative ignored paths and the trackable `.env.example` exception.
 - Screened staged content for common secret patterns and checked whitespace with `git diff --cached --check`.
 
-## Publication and deferred checks
+## Next phase
 
-GitHub CLI was unavailable. Remote creation, publication and visibility checks are pending. See the [private remote commands](development/GIT_WORKFLOW.md).
-
-Phase 02 can begin from this backend foundation once PostgreSQL tooling is available. Database readiness, container runtime verification and CI remain pending.
+The [roadmap](ROADMAP.md) defines Phase 03 authentication and authorization. The repository has a configured GitHub origin. Phase 02 was verified locally.

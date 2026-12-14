@@ -34,6 +34,8 @@ Results are recorded in the [Phase 01 verification record](phases/PHASE_01.md).
 - **Dependencies.** PostgreSQL, pg and Docker Compose.
 - **Completion conditions.** Migration workflow and database verification are documented and pass.
 
+Results are recorded in the [Phase 02 verification record](phases/PHASE_02.md).
+
 ## Phase 03 — Authentication and authorization
 
 - **Objective.** Establish verified identity and resource access.
