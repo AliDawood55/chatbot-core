@@ -88,6 +88,9 @@ export function createDatabase(config: DatabaseConfig, log: Log = writeLog) {
     async checkConnectivity(): Promise<void> {
       await query('SELECT 1');
     },
+    poolStats() {
+      return { connections: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount, capacity: config.poolSize };
+    },
     close(): Promise<void> {
       return closing ??= pool.end();
     },

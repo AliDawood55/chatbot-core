@@ -3,7 +3,7 @@
   "version": "0.0.1",
   "private": true,
   "engines": {
-    "node": "24.x",
+    "node": ">=24.7.0 <25",
     "npm": "11.x"
   },
   "workspaces": [
@@ -11,5 +11,9 @@
     "apps/backend",
     "packages/chatbot-engine",
     "packages/shared"
-  ]
+  ],
+  "scripts": {
+    "build": "npm run build -w @chatbot-core/backend && npm run build -w @chatbot-core/frontend",
+    "test": "npm run test -w @chatbot-core/chatbot-engine && npm run test -w @chatbot-core/backend"
+  }
 }

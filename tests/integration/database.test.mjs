@@ -59,6 +59,22 @@ test('isolated PostgreSQL migration, query, transaction, authorization and readi
   await assert.rejects(runtime.query('CREATE TABLE forbidden_runtime_ddl (id integer)'), { code: 'DATABASE_QUERY_FAILED' });
   await assert.rejects(runtime.query('SELECT pg_sleep(2)'), { code: 'DATABASE_TIMEOUT' });
   await runtime.checkConnectivity();
+  assert.deepEqual(runtime.poolStats(), { connections: 1, idle: 1, waiting: 0, capacity: 1 });
+
+  const acquired = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const heldClient = runtime.withSession(async () => {
+    acquired.resolve();
+    await release.promise;
+  });
+  await acquired.promise;
+  const queuedQuery = runtime.checkConnectivity();
+  try {
+    assert.deepEqual(runtime.poolStats(), { connections: 1, idle: 0, waiting: 1, capacity: 1 });
+  } finally {
+    release.resolve();
+    await Promise.all([heldClient, queuedQuery]);
+  }
 
   await writeFile(join(directory, first), firstSql + '\n-- changed');
   await assert.rejects(runMigrations(migrator, directory, 'status'), /history differs at applied ID 000001/);

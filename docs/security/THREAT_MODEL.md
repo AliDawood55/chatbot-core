@@ -11,4 +11,4 @@ Assets include credentials, sessions, private transcripts, knowledge integrity, 
 | Stream exhaustion and credential abuse | Rate limits, concurrency caps and cancellation | Bounded load and cleanup checks |
 | Corpus tampering and credential leaks | Restricted updates, audit events and scoped secrets | Permissions and redaction review |
 
-Reassess before exposing authentication and again before deployment. Open decisions include transcript retention, incident response ownership and abuse limits.
+The local integration suite exercises ownership, correct and invalid CSRF proof, expiry, session revocation, and per-account rate limits. The browser tests cover session cookies, logout and escaped text rendering through React. Reassess before public deployment and agree on backup retention, incident ownership, edge abuse limits, and acceptable load. See [verification](../phases/PHASE_03_08.md).

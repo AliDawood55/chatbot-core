@@ -62,6 +62,7 @@ export function createRouter(routes: readonly Route[]): Handler {
     });
     const first = candidates[0];
     if (!first) throw new HttpError(404, 'NOT_FOUND', 'Route not found');
+    context.routeTemplate = first.route.path;
 
     // A literal resource owns its method boundary, even if a parameter route also matches.
     const resource = candidates.filter(({ route }) =>

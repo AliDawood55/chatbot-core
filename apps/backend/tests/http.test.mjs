@@ -136,6 +136,7 @@ test('async middleware failures produce a safe error and structured redacted log
   const completed = records.find((entry) => entry.event === 'http.request');
   assert.equal(completed.requestId, id);
   assert.equal(completed.status, 500);
+  assert.equal(completed.route, 'unmatched');
   assert.equal(completed.outcome, 'completed');
   assert.doesNotMatch(JSON.stringify(records), /private-/);
 });

@@ -1,0 +1,71 @@
+name: Verify
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  application:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.17.0'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npm audit --audit-level=high
+      - name: Configure isolated Compose projects
+        id: compose_config
+        run: |
+          for key in DB_ADMIN_PASSWORD DB_MIGRATION_PASSWORD DB_RUNTIME_PASSWORD; do
+            value="$(openssl rand -hex 24)"
+            echo "::add-mask::$value"
+            echo "$key=$value" >> "$GITHUB_ENV"
+          done
+      - name: Verify PostgreSQL bootstrap and migrations
+        env:
+          DB_NAME: chatbot_core_test_migration
+        run: |
+          docker compose -p chatbot-core-ci-migration up -d --wait --wait-timeout 90 postgres
+          npm run test:integration -w @chatbot-core/backend
+      - name: Remove migration fixtures
+        if: always() && steps.compose_config.outcome == 'success'
+        env:
+          DB_NAME: chatbot_core_test_migration
+        run: docker compose -p chatbot-core-ci-migration down --volumes
+      - name: Build and start the standalone app
+        env:
+          DB_NAME: chatbot_core_test_ci
+        run: docker compose -p chatbot-core-ci-app --profile app up -d --build --wait --wait-timeout 90
+      - run: npm run test:application -w @chatbot-core/backend
+        env:
+          DB_NAME: chatbot_core_test_ci
+      - name: Verify dataset cleaning and prepare an Excel fixture
+        env:
+          DB_NAME: chatbot_core_test_ci
+        run: |
+          docker compose -p chatbot-core-ci-app --profile app exec -T dataset-worker python - < apps/data-worker/test_dataset.py
+          workbook="$(docker compose -p chatbot-core-ci-app --profile app exec -T dataset-worker python - --fixture < apps/data-worker/test_dataset.py)"
+          echo "CHATBOT_TEST_WORKBOOK=$workbook" >> "$GITHUB_ENV"
+      - run: npx --no-install playwright-core install --with-deps chromium
+      - name: Verify the Vite development path
+        env:
+          DB_NAME: chatbot_core_test_ci
+        run: node --test apps/frontend/tests/chat.test.mjs
+      - name: Verify the Nginx, browser and SSE path
+        env:
+          DB_NAME: chatbot_core_test_ci
+          CHATBOT_E2E_ORIGIN: http://127.0.0.1:8080
+          CHATBOT_MAILPIT_URL: http://127.0.0.1:8025
+        run: node --test apps/frontend/tests/chat.test.mjs
+      - name: Remove application fixtures
+        if: always() && steps.compose_config.outcome == 'success'
+        env:
+          DB_NAME: chatbot_core_test_ci
+        run: docker compose -p chatbot-core-ci-app --profile app down --volumes
