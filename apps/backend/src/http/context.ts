@@ -5,6 +5,7 @@ export interface RequestContext {
   readonly response: ServerResponse;
   readonly requestId: string;
   readonly bodyLimitBytes: number;
+  routeTemplate?: string;
   params: Readonly<Record<string, string>>;
   query: URLSearchParams;
 }

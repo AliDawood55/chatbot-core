@@ -8,7 +8,7 @@
 | Conversations and messages | Ownership, lifecycle, ordered messages and response orchestration |
 | Feedback | Associates an authenticated user's evaluation with an accessible response |
 | Realtime | Stream framing, cancellation and resource limits |
-| Database | Connection pool, query adapters and transaction boundaries |
+| Database | The backend's `database/` directory owns PostgreSQL configuration, its connection pool, parameterized queries, transactions, and migration runner. See [database design](../database/DATABASE_DESIGN.md). |
 | Chatbot engine | Language processing, retrieval, context and response composition through explicit inputs |
 | Shared | Contracts and primitives usable by browser and server without platform dependencies |
 

@@ -18,9 +18,11 @@ export function startServer(server: Server, { host, port }: Pick<Config, 'host' 
   });
 }
 
-export function createShutdown(server: Server, timeoutMs: number): () => Promise<void> {
+export function createShutdown(
+  server: Server, timeoutMs: number, closeDependencies: () => Promise<void> = async () => {},
+): () => Promise<void> {
   let shutdown: Promise<void> | undefined;
-  return () => shutdown ??= new Promise((resolve, reject) => {
+  return () => shutdown ??= new Promise<void>((resolve, reject) => {
     const deadline = setTimeout(() => server.closeAllConnections(), timeoutMs);
     deadline.unref();
     server.close((error) => {
@@ -28,5 +30,5 @@ export function createShutdown(server: Server, timeoutMs: number): () => Promise
       if (error && (error as NodeJS.ErrnoException).code !== 'ERR_SERVER_NOT_RUNNING') reject(error);
       else resolve();
     });
-  });
+  }).finally(closeDependencies);
 }

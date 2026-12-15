@@ -10,3 +10,7 @@
 ## تجربة Phase 01
 
 شغّل الخادم باتباع [دليل التطوير](DEVELOPMENT_GUIDE.md)، ثم اطلب `GET /health`. تؤكد إجابة Liveness أن عملية Node.js قادرة على استقبال الطلبات. ينشئ Server معرّف Request ID، وتحيط Middleware بتنفيذ Router باستخدام `await next()`. يطابق Router طريقة الطلب والمسار ويجهّز Path Parameters وQuery Parameters للـ Handler. جرّب مساراً غير موجود وقارن قيمة `X-Request-Id` مع `requestId` في JSON Error. جرّب أيضاً Ctrl+C لملاحظة بداية Graceful Shutdown.
+
+## تجربة Phase 02
+
+يخزّن PostgreSQL البيانات في Docker Volume، لذلك تبقى بعد إعادة تشغيل الحاوية. يعيد Connection Pool استخدام الاتصالات ويحدّد عددها. نفّذ أوامر Transaction على اتصال واحد كي تُحفَظ معاً عند Commit أو تُلغى عند Rollback، ثم أعد الاتصال إلى Pool. تطبّق Migrations ملفات SQL بالترتيب وتخزّن Checksum لكل ملف مطبّق. شغّل أمر `status` من [دليل Migrations](../database/MIGRATION_STRATEGY.md)، ثم قارن استجابة Readiness مع Liveness عند إيقاف قاعدة البيانات.

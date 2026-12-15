@@ -21,13 +21,27 @@ const defaultRoutes: readonly Route[] = [
 
 interface ServerOptions {
   readonly routes?: readonly Route[];
+  readonly additionalRoutes?: readonly Route[];
   readonly middleware?: readonly Middleware[];
   readonly log?: Log;
+  readonly checkReadiness?: () => Promise<void>;
 }
 
 export function createHttpServer(config: Config, options: ServerOptions = {}) {
   const log = options.log ?? writeLog;
-  const handle = compose(options.middleware ?? [], createRouter(options.routes ?? defaultRoutes));
+  const readiness: Route = {
+    method: 'GET', path: '/health/ready',
+    handler: async (context) => {
+      try {
+        if (!options.checkReadiness) throw new Error('Database is unconfigured');
+        await options.checkReadiness();
+      } catch {
+        throw new HttpError(503, 'SERVICE_UNAVAILABLE', 'Service is not ready');
+      }
+      sendJson(context, 200, { status: 'ok', probe: 'readiness' });
+    },
+  };
+  const handle = compose(options.middleware ?? [], createRouter(options.routes ?? [...defaultRoutes, readiness, ...(options.additionalRoutes ?? [])]));
   const server = createServer({
     headersTimeout: config.headersTimeoutMs,
     requestTimeout: config.requestTimeoutMs,
@@ -49,6 +63,7 @@ export function createHttpServer(config: Config, options: ServerOptions = {}) {
         event: 'http.request',
         requestId: context.requestId,
         method: request.method ?? 'UNKNOWN',
+        route: context.routeTemplate ?? 'unmatched',
         status: response.headersSent ? response.statusCode : 0,
         outcome: response.writableFinished ? 'completed' : 'aborted',
         durationMs: Math.round(performance.now() - started),

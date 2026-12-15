@@ -2,5 +2,16 @@
   "name": "@chatbot-core/chatbot-engine",
   "version": "0.0.1",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test tests/*.test.mjs"
+  },
+  "exports": {
+    "types": "./dist/index.d.ts",
+    "default": "./dist/index.js"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3"
+  }
 }

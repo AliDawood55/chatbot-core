@@ -5,11 +5,22 @@
   "type": "module",
   "devDependencies": {
     "@types/node": "24.19.5",
+    "@types/nodemailer": "8.0.2",
+    "@types/pg": "8.23.1",
     "typescript": "6.0.3"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "npm run build -w @chatbot-core/chatbot-engine && tsc -p tsconfig.json",
     "start": "node --env-file-if-exists=../../.env dist/index.js",
-    "test": "npm run build && node --test tests/*.test.mjs"
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "users:manage": "node --env-file-if-exists=../../.env dist/modules/users/manage.js",
+    "db:migrate": "node --env-file-if-exists=../../.env dist/database/migrate.js",
+    "test:integration": "node --env-file-if-exists=../../.env --test ../../tests/integration/database.test.mjs",
+    "test:application": "node --env-file-if-exists=../../.env --test ../../tests/integration/application.test.mjs"
+  },
+  "dependencies": {
+    "@chatbot-core/chatbot-engine": "0.0.1",
+    "nodemailer": "10.6.7",
+    "pg": "8.23.1"
   }
 }

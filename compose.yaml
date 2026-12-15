@@ -1,0 +1,111 @@
+name: chatbot-core
+services:
+  postgres:
+    image: postgres:18.7
+    environment:
+      POSTGRES_DB: ${DB_NAME:-chatbot_core}
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?Set DB_ADMIN_PASSWORD in .env}
+      DB_MIGRATION_PASSWORD: ${DB_MIGRATION_PASSWORD:?Set DB_MIGRATION_PASSWORD in .env}
+      DB_RUNTIME_PASSWORD: ${DB_RUNTIME_PASSWORD:?Set DB_RUNTIME_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./infrastructure/docker/init-postgres.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d \"$$POSTGRES_DB\""]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+  mailpit:
+    profiles: [app]
+    image: axllent/mailpit:v1.27.10
+    environment:
+      MP_MAX_MESSAGES: "100"
+      MP_MAX_AGE: 1h
+      MP_DISABLE_VERSION_CHECK: "true"
+    ports:
+      - "127.0.0.1:${MAIL_WEB_PORT:-8025}:8025"
+  migrate:
+    profiles: [app]
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile
+      target: backend
+    image: ${CHATBOT_BACKEND_IMAGE:-chatbot-core-backend:local}
+    command: ["node", "apps/backend/dist/database/migrate.js", "apply"]
+    environment:
+      DB_HOST: postgres
+      DB_NAME: ${DB_NAME:-chatbot_core}
+      DB_MIGRATION_PASSWORD: ${DB_MIGRATION_PASSWORD:?Set DB_MIGRATION_PASSWORD in .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+  dataset-worker:
+    profiles: [app]
+    build:
+      context: .
+      dockerfile: apps/data-worker/Dockerfile
+    networks: [datasets]
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    mem_limit: 512m
+    cpus: 1.0
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  backend:
+    profiles: [app]
+    image: ${CHATBOT_BACKEND_IMAGE:-chatbot-core-backend:local}
+    pull_policy: never
+    networks: [default, datasets]
+    environment:
+      HOST: 0.0.0.0
+      NODE_ENV: ${CHATBOT_ENV:-development}
+      APP_ORIGIN: ${APP_ORIGIN:-http://127.0.0.1:8080}
+      DB_HOST: postgres
+      DB_NAME: ${DB_NAME:-chatbot_core}
+      DB_RUNTIME_PASSWORD: ${DB_RUNTIME_PASSWORD:?Set DB_RUNTIME_PASSWORD in .env}
+      DATASET_WORKER_URL: http://dataset-worker:8000
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_FROM: ${SMTP_FROM:-no-reply@chatbot.test}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      PASSWORD_RESET_SECRET: ${PASSWORD_RESET_SECRET:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      dataset-worker:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health/ready').then(r => { if (!r.ok) process.exitCode = 1 }).catch(() => { process.exitCode = 1 })"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  frontend:
+    profiles: [app]
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile
+      target: frontend
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/health/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+volumes:
+  postgres-data: {}
+networks:
+  datasets:
+    internal: true

@@ -22,6 +22,16 @@ export async function readJson({ request, bodyLimitBytes }: RequestContext): Pro
     throw new HttpError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Expected an uncompressed UTF-8 application/json body');
   }
 
+  const body = await readBody(request, bodyLimitBytes);
+  try {
+    const value: unknown = JSON.parse(utf8.decode(body));
+    return value;
+  } catch {
+    throw new HttpError(400, 'INVALID_JSON', 'Request body must contain valid UTF-8 JSON');
+  }
+}
+
+export async function readBody(request: RequestContext['request'], bodyLimitBytes: number): Promise<Buffer> {
   const tooLarge = new HttpError(413, 'BODY_TOO_LARGE', 'Request body exceeds the size limit');
   if (Number(request.headers['content-length']) > bodyLimitBytes) throw tooLarge;
 
@@ -34,12 +44,7 @@ export async function readJson({ request, bodyLimitBytes }: RequestContext): Pro
     chunks.push(chunk);
   }
 
-  try {
-    const value: unknown = JSON.parse(utf8.decode(Buffer.concat(chunks, size)));
-    return value;
-  } catch {
-    throw new HttpError(400, 'INVALID_JSON', 'Request body must contain valid UTF-8 JSON');
-  }
+  return Buffer.concat(chunks, size);
 }
 
 export function sendJson({ request, response }: RequestContext, status: number, body: unknown): void {
