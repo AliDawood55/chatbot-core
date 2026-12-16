@@ -1,5 +1,7 @@
 # API design
 
+Dataset conversations use `POST /api/v1/datasets/analyze`, `POST /api/v1/datasets/ask`, `GET /api/v1/datasets/history`, and `GET /api/v1/datasets/history/{id}`. Signed-in clients send `X-Dataset-Conversation` with their conversation ID and the session CSRF token for writes. Guests send a random UUID in `X-Dataset-Guest` and the guest CSRF token for writes. The ask body specifies the active dataset ID, question and reply language. The reply includes each operation, dataset, sheet, filters, matched rows, missing values, results, and any chart. See the [dataset planning design](../decisions/ADR-0011-local-dataset-question-planning.md).
+
 | Endpoint | Access | Phase |
 | --- | --- | --- |
 | `GET /health`, `GET /api/v1/health` | Public process liveness probes | 01, implemented |

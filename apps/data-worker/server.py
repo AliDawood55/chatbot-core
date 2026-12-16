@@ -10,7 +10,8 @@ from defusedxml.common import DefusedXmlException
 from openpyxl.utils.exceptions import InvalidFileException
 
 from charts import analyze_sheet
-from dataset import DatasetError, MAX_UPLOAD, export_dataset, load_dataset
+from dataset import DatasetError, MAX_UPLOAD, export_dataset, load_dataset, markdown_source
+from query import execute_query
 
 work_slot = BoundedSemaphore(1)
 
@@ -41,7 +42,7 @@ class Worker(BaseHTTPRequestHandler):
             self.send_json(404, {"code": "NOT_FOUND"})
 
     def do_POST(self):
-        if self.path not in ("/analyze/csv", "/analyze/xlsx"):
+        if self.path not in ("/analyze/csv", "/analyze/xlsx", "/analyze/md", "/query"):
             self.send_json(404, {"code": "NOT_FOUND"})
             return
         raw_length = self.headers.get("Content-Length", "")
@@ -49,7 +50,8 @@ class Worker(BaseHTTPRequestHandler):
             self.send_json(400, {"code": "DATASET_INVALID"})
             return
         length = int(raw_length)
-        if length > MAX_UPLOAD:
+        limit = MAX_UPLOAD * 4 // 3 + 8192 if self.path == "/query" else MAX_UPLOAD
+        if length > limit:
             self.send_json(413, {"code": "DATASET_LIMIT"})
             return
         if not length:
@@ -62,15 +64,25 @@ class Worker(BaseHTTPRequestHandler):
             raw = self.rfile.read(length)
             if len(raw) != length:
                 raise DatasetError("DATASET_INVALID")
+            if self.path == "/query":
+                self.send_json(200, execute_query(json.loads(raw)))
+                return
             file_format = self.path.rsplit("/", 1)[-1]
             sheets = load_dataset(raw, file_format)
-            cleaned, secured = export_dataset(sheets, file_format)
+            report = {}
+            if file_format == "md":
+                source = markdown_source(raw)
+                cleaned, secured = source.encode("utf-8"), 0
+                report["document"] = {"preview": source[:16000], "truncated": len(source) > 16000,
+                                      "lines": len(source.splitlines())}
+            else:
+                cleaned, secured = export_dataset(sheets, file_format)
             encoded = base64.b64encode(cleaned).decode("ascii")
             self.send_json(200, {"format": file_format, "cleaned": encoded, "protectedCells": secured,
-                                 "sheets": [analyze_sheet(sheet) for sheet in sheets]})
+                                 "sheets": [analyze_sheet(sheet) for sheet in sheets], **report})
         except DatasetError as error:
             self.send_json(413 if error.code == "DATASET_LIMIT" else 422, {"code": error.code})
-        except (ParseError, InvalidFileException, DefusedXmlException, csv.Error, TimeoutError):
+        except (ParseError, InvalidFileException, DefusedXmlException, csv.Error, TimeoutError, ValueError, KeyError):
             self.send_json(422, {"code": "DATASET_INVALID"})
         except Exception as error:
             logging.error("dataset_processing_failed: %s", type(error).__name__)

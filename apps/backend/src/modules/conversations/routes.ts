@@ -69,7 +69,11 @@ export function createConversationRoutes(database: Database, requireSession: Ses
       const { identity } = await requireSession(context);
       const { limit, cursor } = pagination(context.query);
       const queryValues = context.query.getAll('q');
+      const archived = context.query.getAll('archived');
       if (queryValues.length > 1) throw new HttpError(400, 'INVALID_INPUT', 'Invalid q');
+      if (archived.length > 1 || (archived.length && archived[0] !== 'true')) {
+        throw new HttpError(400, 'INVALID_INPUT', 'Invalid archived filter');
+      }
       const query = queryValues[0];
       const search = query === undefined ? undefined : validateText(query, 'q', 120).trim();
       const parameters: (string | number | null)[] = [identity.id, ...conversationCursor(cursor), limit + 1];
@@ -82,7 +86,8 @@ export function createConversationRoutes(database: Database, requireSession: Ses
       if (search !== undefined) parameters.push(search);
       const { rows } = await database.query<Conversation>(
         `SELECT ${conversationFields} FROM chatbot.conversations
-         WHERE user_id = $1 AND ($2::timestamptz IS NULL OR (created_at, id) < ($2::timestamptz, $3::uuid))${searchCondition}
+         WHERE user_id = $1 AND archived_at IS ${archived.length ? 'NOT NULL' : 'NULL'}
+           AND ($2::timestamptz IS NULL OR (created_at, id) < ($2::timestamptz, $3::uuid))${searchCondition}
          ORDER BY created_at DESC, id DESC LIMIT $4`,
         parameters,
       );
@@ -125,6 +130,18 @@ export function createConversationRoutes(database: Database, requireSession: Ses
       const { identity } = await requireSession(context, true);
       const { rowCount } = await database.query(
         'DELETE FROM chatbot.conversations WHERE id = $1 AND user_id = $2', [conversationId(context), identity.id],
+      );
+      if (!rowCount) throw notFound();
+      context.response.writeHead(204).end();
+    } },
+    { method: 'PATCH', path: conversationPath + '/archive', async handler(context) {
+      const { identity } = await requireSession(context, true);
+      const fields = await readFields(context);
+      if (typeof fields.archived !== 'boolean') throw new HttpError(400, 'INVALID_INPUT', 'Archived must be boolean');
+      const { rowCount } = await database.query(
+        `UPDATE chatbot.conversations
+         SET archived_at = CASE WHEN $3::boolean THEN COALESCE(archived_at, now()) ELSE NULL END
+         WHERE id = $1 AND user_id = $2`, [conversationId(context), identity.id, fields.archived],
       );
       if (!rowCount) throw notFound();
       context.response.writeHead(204).end();

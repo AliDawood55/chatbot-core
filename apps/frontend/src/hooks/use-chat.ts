@@ -15,10 +15,10 @@ export function useChat(csrf: string, language: Language, onSignOut: () => void)
   const [loading, setLoading] = useState(false);
   const [pending, setPending] = useState(false);
   const [sending, setSending] = useState(false);
+  const [outgoing, setOutgoing] = useState('');
   const [streaming, setStreaming] = useState(false);
   const [failed, setFailed] = useState(false);
   const [draft, setDraft] = useState('');
-  const bottom = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const currentRead = useRef<AbortController | null>(null);
   const currentStream = useRef<AbortController | null>(null);
@@ -28,10 +28,6 @@ export function useChat(csrf: string, language: Language, onSignOut: () => void)
   function handleError(error: unknown) {
     if (error instanceof ApiError && error.status === 401) onSignOut();
     else setFailed(true);
-  }
-
-  function scrollToLatest() {
-    requestAnimationFrame(() => bottom.current?.scrollIntoView({ block: 'end' }));
   }
 
   const readHistory = useCallback(async (query: string, cursor: string | null = null) => {
@@ -98,7 +94,6 @@ export function useChat(csrf: string, language: Language, onSignOut: () => void)
       if (controller.signal.aborted) return;
       setMessages(page.items.reverse());
       setMessagesCursor(page.nextCursor);
-      scrollToLatest();
     } catch (error) {
       if (!controller.signal.aborted) handleError(error);
     } finally {
@@ -118,31 +113,37 @@ export function useChat(csrf: string, language: Language, onSignOut: () => void)
     finally { setPending(false); }
   }
 
+  async function createConversation(title: string) {
+    const created = await api.createConversation(title, csrf);
+    setActive(created);
+    if (!submittedQuery.current) {
+      setHistory(previous => [created, ...previous.filter(({ id }) => id !== created.id)]);
+    }
+    return created;
+  }
+
   async function send(value = draft) {
     const content = value.trim();
     if (pending || loading || !content || Array.from(content).length > 4000) return;
     setPending(true);
     setSending(true);
     setFailed(false);
-    setDraft(value);
+    setDraft('');
+    setOutgoing(content);
     let historyChanged = false;
+    let delivered = false;
     try {
       let conversation = active;
       if (!conversation) {
         const title = Array.from(content.split(/\r?\n/, 1)[0] ?? content).slice(0, 100).join('');
-        const created = await api.createConversation(title, csrf);
-        conversation = created;
-        setActive(created);
-        if (!submittedQuery.current) {
-          setHistory((previous) => [created, ...previous.filter(({ id }) => id !== created.id)]);
-        }
+        conversation = await createConversation(title);
         historyChanged = true;
       }
       const { message, reply } = await api.sendMessage(conversation.id, content, csrf, language);
+      delivered = true;
       historyChanged = true;
       setMessages((previous) => [...previous, message, ...(reply ? [{ ...reply, content: '' }] : [])]);
-      setDraft('');
-      scrollToLatest();
+      setOutgoing('');
       if (reply) {
         const controller = new AbortController();
         currentStream.current = controller;
@@ -153,7 +154,6 @@ export function useChat(csrf: string, language: Language, onSignOut: () => void)
             partial += delta;
             const next = partial;
             setMessages((previous) => previous.map((item) => item.id === reply.id ? { ...item, content: next } : item));
-            scrollToLatest();
           }, controller.signal);
         } finally {
           setMessages((previous) => previous.map((item) => item.id === reply.id ? reply : item));
@@ -161,11 +161,15 @@ export function useChat(csrf: string, language: Language, onSignOut: () => void)
           setStreaming(false);
         }
       }
-    } catch (error) { handleError(error); }
+    } catch (error) {
+      if (!delivered) setDraft(previous => previous || value);
+      handleError(error);
+    }
     finally {
       if (historyChanged) refreshHistoryAfterMutation();
       setPending(false);
       setSending(false);
+      setOutgoing('');
       requestAnimationFrame(() => composer.current?.focus());
     }
   }
@@ -225,6 +229,6 @@ export function useChat(csrf: string, language: Language, onSignOut: () => void)
   return { history, historyCursor, historyLoading, historyFailed, historyQuery, searchHistory,
     loadMoreHistory: () => !historyLoading && historyCursor !== null && readHistory(submittedQuery.current, historyCursor),
     active, messages, messagesCursor, loading, pending, sending, streaming,
-    failed, draft, setDraft, bottom, composer, select, loadMoreMessages, send, rename, remove, signOut, rate,
+    failed, draft, setDraft, outgoing, composer, select, loadMoreMessages, createConversation, send, rename, remove, signOut, rate,
     stopStream: () => currentStream.current?.abort() };
 }

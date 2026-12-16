@@ -9,6 +9,7 @@ from openpyxl import Workbook, load_workbook
 
 from charts import analyze_sheet, numeric
 from dataset import DatasetError, export_dataset, load_dataset
+from query import execute_query
 
 
 def workbook_fixture():
@@ -28,6 +29,75 @@ def workbook_fixture():
 
 
 class DatasetTests(unittest.TestCase):
+    def test_guided_anova_returns_reference_f_and_eta_squared(self):
+        raw = b"Group,Value\nA,1\nA,2\nA,3\nB,4\nB,5\nB,6\nC,7\nC,8\nC,9"
+        plan = {"sheet": "CSV", "operation": "anova", "value": "Value", "group": "Group", "chart": "box"}
+        result = execute_query({"file": base64.b64encode(raw).decode(), "format": "csv", "plan": plan})
+        self.assertAlmostEqual(result["statistics"]["anovaF"], 27)
+        self.assertAlmostEqual(result["statistics"]["etaSquared"], .9)
+        self.assertLess(result["statistics"]["permutationP"], .05)
+        self.assertEqual(result["chart"]["kind"], "box")
+
+    def test_regression_and_candlestick_inputs(self):
+        raw = b"Date,Open,High,Low,Close\n2026-01-01,1,4,1,3\n2026-01-02,2,7,1,5\n2026-01-03,3,9,2,7\n2026-01-04,4,5,3,9"
+        body = {"file": base64.b64encode(raw).decode(), "format": "csv"}
+        linear = execute_query({**body, "plan": {"sheet": "CSV", "operation": "regression",
+                                "value": "Open", "secondValue": "Close", "chart": "scatter"}})
+        self.assertAlmostEqual(linear["statistics"]["slope"], 2)
+        self.assertAlmostEqual(linear["statistics"]["intercept"], 1)
+        self.assertEqual(linear["statistics"]["rSquared"], 1)
+        candles = execute_query({**body, "plan": {"sheet": "CSV", "operation": "candles",
+                                 "dateColumn": "Date", "open": "Open", "high": "High", "low": "Low", "close": "Close"}})
+        self.assertEqual(candles["missing"], 1)
+        self.assertEqual(candles["statistics"]["candlesDisplayed"], 3)
+        self.assertEqual(candles["chart"]["kind"], "candles")
+
+    def test_markdown_extracts_gfm_tables_and_ignores_fenced_examples(self):
+        source = (
+            "# Sales\r\n\r\n```md\n| Fake | Table |\n|---|---|\n|ignore|999|\n```\n\n"
+            "| Region | Amount |\n| --- | ---: |\n| **North** \\| Area | 10 |\n| South | 20 |\n"
+        )
+        raw = source.encode("utf-8")
+        sheets = load_dataset(raw, "md")
+        self.assertEqual(len(sheets), 1)
+        self.assertEqual(sheets[0].rows, [("North | Area", "10"), ("South", "20")])
+        plan = {"sheet": "Table 1", "operation": "sum", "value": "Amount"}
+        report = execute_query({"format": "md", "file": base64.b64encode(raw).decode(), "plan": plan})
+        self.assertEqual(report["values"], [{"label": "Total", "value": 30}])
+
+    def test_markdown_without_tables_and_invalid_inputs(self):
+        self.assertEqual(load_dataset(b"# Notes\n\nA document.", "md"), [])
+        with self.assertRaisesRegex(DatasetError, "DATASET_EMPTY"):
+            load_dataset(b" \n", "md")
+        with self.assertRaisesRegex(DatasetError, "DATASET_LIMIT"):
+            load_dataset(b'x' * (256 * 1024 + 1), "md")
+
+    def test_query_sums_mixed_amounts_without_counting_invalid_values(self):
+        raw = "مدينة;المبلغ\nنابلس;١٢٫٥\nجنين;7\nالخليل;N/A\nرام الله;"
+        data = base64.b64encode(raw.encode()).decode()
+        plan = {"sheet": "CSV", "operation": "sum", "value": "المبلغ"}
+        result = execute_query({"format": "csv", "file": data, "plan": plan})
+        self.assertEqual(result["matched"], 4)
+        self.assertEqual(result["missing"], 2)
+        self.assertEqual(result["values"], [{"label": "Total", "value": 19.5}])
+
+    def test_query_applies_exclusive_date_bound_and_month_grouping(self):
+        data = base64.b64encode(b"Day,Sales\n2026-01-01,12\n2026-01-31,8\n2026-02-01,50").decode()
+        plan = {"sheet": "CSV", "operation": "sum", "value": "Sales", "group": "Day", "period": "month",
+                "dateColumn": "Day", "start": "2026-01-01", "end": "2026-02-01", "chart": "line"}
+        result = execute_query({"format": "csv", "file": data, "plan": plan})
+        self.assertEqual(result["matched"], 2)
+        self.assertEqual(result["values"], [{"label": "2026-01", "value": 20}])
+
+    def test_query_compares_two_independent_groups(self):
+        data = base64.b64encode(b"Team,Sales\nA,10\nA,11\nA,12\nB,19\nB,20\nB,21").decode()
+        plan = {"sheet": "CSV", "operation": "compare", "value": "Sales", "group": "Team", "chart": "bar"}
+        result = execute_query({"format": "csv", "file": data, "plan": plan})
+        self.assertEqual(result["statistics"]["difference"], -9)
+        self.assertLess(result["statistics"]["hedgesG"], 0)
+        self.assertGreater(result["statistics"]["permutationP"], 0)
+        self.assertEqual(result["chart"]["kind"], "bar")
+
     def test_csv_preserves_ids_and_counts_missing_duplicates_and_blank_rows(self):
         raw = (" id ,code, amount ,category,date,\n"
                "1,001,12,A,2026-01-01,\n"
