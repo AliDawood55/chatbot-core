@@ -12,6 +12,7 @@ import { loadRecoveryMail } from './modules/auth/recovery-mail.js';
 import { createSessionAccess } from './modules/auth/sessions.js';
 import { createConversationRoutes } from './modules/conversations/routes.js';
 import { createDatasetRoutes, loadDatasetWorker } from './modules/datasets/routes.js';
+import { createDatasetConversation } from './modules/datasets/conversation.js';
 import { createFeedbackRoutes } from './modules/feedback/routes.js';
 import { createResponseStreamRoutes } from './realtime/responses.js';
 
@@ -21,9 +22,11 @@ async function main(): Promise<void> {
   let auth;
   let recovery;
   let datasetWorker;
+  let ollama;
   try {
     config = loadConfig();
     datasetWorker = loadDatasetWorker(process.env.DATASET_WORKER_URL);
+    ollama = loadDatasetWorker(process.env.OLLAMA_URL);
     if (process.env.DB_RUNTIME_PASSWORD) {
       auth = loadAuthConfig(config);
       const options = loadDatabaseConfig('runtime');
@@ -37,12 +40,16 @@ async function main(): Promise<void> {
   }
 
   const access = database && auth ? createSessionAccess(database, auth) : undefined;
+  const datasetConversation = database && auth && access ? createDatasetConversation(
+    database, auth, access, datasetWorker, ollama, process.env.OLLAMA_MODEL || 'qwen2.5:3b',
+  ) : undefined;
   const server = createHttpServer(config, database && auth && access ? {
     checkReadiness: database.checkConnectivity,
     additionalRoutes: [
       ...createAuthRoutes(database, auth, access, writeLog),
       ...createPublicRoutes(database, auth, writeLog, recovery),
-      ...createDatasetRoutes(auth, datasetWorker),
+      ...createDatasetRoutes(auth, datasetWorker, datasetConversation),
+      ...(datasetConversation?.routes ?? []),
       ...createConversationRoutes(database, access),
       ...createFeedbackRoutes(database, access),
       ...createResponseStreamRoutes(database, access, writeLog),

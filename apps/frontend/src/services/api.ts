@@ -61,6 +61,12 @@ export const api = {
   signOut: (csrf: string) => request<void>('/session', undefined, { method: 'DELETE', csrf }),
   conversations: (cursor: string | null, signal?: AbortSignal, query = '') =>
     request<Page<Conversation>>(pagePath('/conversations', cursor, query), signal),
+  archivedConversations: (cursor: string | null, signal?: AbortSignal, query = '') => {
+    const path = pagePath('/conversations', cursor, query);
+    return request<Page<Conversation>>(path + (path.includes('?') ? '&' : '?') + 'archived=true', signal);
+  },
+  archiveConversation: (id: string, archived: boolean, csrf: string) =>
+    request<void>('/conversations/' + id + '/archive', undefined, { method: 'PATCH', csrf, body: { archived } }),
   async createConversation(title: string, csrf: string) {
     const { conversation } = await request<{ conversation: Conversation }>('/conversations', undefined, {
       method: 'POST', csrf, body: { title },

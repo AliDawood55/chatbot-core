@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from pathlib import PurePath
 from zipfile import BadZipFile, ZipFile
+from markdown_it import MarkdownIt
 
 from openpyxl import Workbook, load_workbook
 from openpyxl.cell import WriteOnlyCell
@@ -16,6 +17,7 @@ from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 MAX_UPLOAD = 5 * 1024 * 1024
+MAX_MARKDOWN = 256 * 1024
 MAX_EXPANDED_XLSX = 48 * 1024 * 1024
 MAX_CLEANED = 12 * 1024 * 1024
 MAX_ROWS = 25_000
@@ -180,15 +182,54 @@ def read_excel(raw: bytes, budget: Budget):
         workbook.close()
 
 
+def markdown_source(raw: bytes):
+    if len(raw) > MAX_MARKDOWN:
+        raise DatasetError("DATASET_LIMIT")
+    source = raw.decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
+    if not source.strip():
+        raise DatasetError("DATASET_EMPTY")
+    if CONTROL.search(source) or source.count("\n") >= MAX_ROWS:
+        raise DatasetError("DATASET_INVALID")
+    return source
+
+
+def read_markdown(raw: bytes, budget: Budget):
+    tokens = MarkdownIt("commonmark", {"html": False, "maxNesting": 20}).enable("table").parse(markdown_source(raw))
+    sheets = []
+    rows = None
+    row = None
+    for token in tokens:
+        if token.type == "table_open":
+            rows = []
+        elif rows is not None:
+            if token.type == "table_close":
+                if len(sheets) >= MAX_SHEETS:
+                    raise DatasetError("DATASET_LIMIT")
+                sheet = clean_sheet(f"Table {len(sheets) + 1}", rows, budget, keep_width=True)
+                if sheet:
+                    sheets.append(sheet)
+                rows = row = None
+            elif token.type == "tr_open":
+                row = []
+            elif token.type == "tr_close":
+                rows.append(row)
+                row = None
+            elif token.type == "inline" and row is not None:
+                row.append("".join(child.content for child in (token.children or [])
+                                   if child.type in ("text", "code_inline", "image")))
+    return sheets
+
+
 def load_dataset(raw: bytes, file_format: str):
     if len(raw) > MAX_UPLOAD:
         raise DatasetError("DATASET_LIMIT")
     try:
         budget = Budget()
-        sheets = read_csv(raw, budget) if file_format == "csv" else read_excel(raw, budget)
+        readers = {"csv": read_csv, "xlsx": read_excel, "md": read_markdown}
+        sheets = readers[file_format](raw, budget)
     except (BadZipFile, csv.Error, UnicodeError, KeyError, IndexError, ValueError, OSError) as error:
         raise DatasetError("DATASET_INVALID") from error
-    if not sheets:
+    if not sheets and file_format != "md":
         raise DatasetError("DATASET_EMPTY")
     if sum(len(sheet.rows) * len(sheet.headers) for sheet in sheets) > MAX_CELLS:
         raise DatasetError("DATASET_LIMIT")

@@ -1,13 +1,18 @@
-export function ChatWelcome({ title, description, suggestions, disabled = false, onSuggest }: {
-  title: string; description: string; suggestions: string[]; disabled?: boolean; onSuggest: (question: string) => void;
+export function ChatWelcome({ title, description, features, uploadLabel, disabled, onUpload }: {
+  title: string; description: string; features: { title: string; description: string }[];
+  uploadLabel: string; disabled: boolean; onUpload: () => void;
 }) {
   return <section className="start">
     <span className="brand-mark start-symbol" aria-hidden="true"><i /><i /><i /></span>
     <h1>{title}</h1>
     <p>{description}</p>
-    <div className="suggestions">
-      {suggestions.map((question) => <button key={question} type="button" disabled={disabled}
-        onClick={() => onSuggest(question)}><span>{question}</span><i className="prompt-arrow" aria-hidden="true" /></button>)}
-    </div>
+    <ul className="start-features">
+      {features.map(feature => <li key={feature.title}>
+        <strong>{feature.title}</strong><span>{feature.description}</span>
+      </li>)}
+    </ul>
+    <button className="dataset-attach start-upload" type="button" disabled={disabled} onClick={onUpload}>
+      <i className="dataset-paperclip" aria-hidden="true" />{uploadLabel}
+    </button>
   </section>;
 }

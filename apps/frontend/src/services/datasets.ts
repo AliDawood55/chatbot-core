@@ -1,6 +1,6 @@
 import { api, ApiError } from './api';
 
-export type DatasetFormat = 'csv' | 'xlsx';
+export type DatasetFormat = 'csv' | 'xlsx' | 'md';
 export type DatasetCell = string | number | boolean | null;
 
 export interface ColumnProfile {
@@ -13,6 +13,11 @@ export interface ColumnProfile {
   mean?: number;
   median?: number;
   outliers?: number;
+  q1?: number;
+  q3?: number;
+  iqr?: number;
+  std?: number;
+  identifier?: boolean;
 }
 
 export type DatasetModel = {
@@ -58,21 +63,90 @@ export interface DatasetResult {
   cleaned: string;
   protectedCells: number;
   sheets: DatasetSheet[];
+  document?: { preview: string; truncated: boolean; lines: number };
+  dataset?: DatasetFile;
 }
 
-export const maxDatasetBytes = 5 * 1024 * 1024;
+export interface DatasetFile { id: string; name: string; createdAt: string }
+export interface DatasetReport extends DatasetFile { result: DatasetResult }
+export type DatasetScope = { conversation: string; csrf: string } | { guest: string };
+export interface GuidedAnalysis {
+  sheet: string; operation: string; chart: string; value?: string; group?: string; secondValue?: string;
+  dateColumn?: string; open?: string; high?: string; low?: string; close?: string;
+}
+export interface DatasetTurn {
+  id: string;
+  question: string;
+  createdAt: string;
+  answer: {
+    clarification: string;
+    document?: { name: string; truncated: boolean };
+    attachment?: string;
+    results: {
+      name: string;
+      plan: Record<string, string>;
+      data: {
+        matched: number; missing: number; groupCount?: number;
+        statistics: Record<string, number>;
+        values: { label: string; value: number; n?: number }[];
+        chart: { kind: string; png: string } | null;
+      };
+    }[];
+  };
+}
+
+function scopeHeaders(scope: DatasetScope): Record<string, string> {
+  return 'conversation' in scope ? { 'X-Dataset-Conversation': scope.conversation } : { 'X-Dataset-Guest': scope.guest };
+}
+
+async function mutationHeaders(scope: DatasetScope, signal: AbortSignal) {
+  const csrf = 'csrf' in scope ? scope.csrf : (await api.csrf(signal)).csrfToken;
+  return { ...scopeHeaders(scope), 'X-CSRF-Token': csrf };
+}
+
+async function datasetRequest<T>(path: string, init: RequestInit): Promise<T> {
+  const response = await fetch('/api/v1/datasets/' + path, { ...init, credentials: 'same-origin' });
+  if (!response.ok) throw new ApiError(response.status);
+  return await response.json() as T;
+}
+
+export function maxDatasetBytes(format: DatasetFormat) {
+  return format === 'md' ? 256 * 1024 : 5 * 1024 * 1024;
+}
 
 export function datasetFormat(filename: string): DatasetFormat | undefined {
   const extension = filename.split('.').at(-1)?.toLowerCase();
-  return filename.includes('.') && (extension === 'csv' || extension === 'xlsx') ? extension : undefined;
+  return filename.includes('.') && (extension === 'csv' || extension === 'xlsx' || extension === 'md') ? extension : undefined;
 }
 
-export async function analyzeDataset(file: File, format: DatasetFormat, signal: AbortSignal): Promise<DatasetResult> {
-  const { csrfToken } = await api.csrf(signal);
-  const response = await fetch('/api/v1/datasets/analyze', {
-    method: 'POST', credentials: 'same-origin', signal, body: file,
-    headers: { 'Content-Type': 'application/octet-stream', 'X-CSRF-Token': csrfToken, 'X-Dataset-Format': format },
+export async function analyzeDataset(file: File, format: DatasetFormat, scope: DatasetScope, signal: AbortSignal) {
+  return datasetRequest<DatasetResult>('analyze', {
+    method: 'POST', signal, body: file,
+    headers: { ...await mutationHeaders(scope, signal), 'Content-Type': 'application/octet-stream',
+      'X-Dataset-Format': format, 'X-Dataset-Name': encodeURIComponent(file.name) },
   });
-  if (!response.ok) throw new ApiError(response.status);
-  return await response.json() as DatasetResult;
+}
+
+export async function datasetHistory(scope: DatasetScope, signal: AbortSignal) {
+  const options = { headers: scopeHeaders(scope), signal };
+  const history = await datasetRequest<{ files: DatasetFile[]; turns: DatasetTurn[] }>('history', options);
+  const reports = [];
+  for (const file of history.files) reports.push(await datasetRequest<DatasetReport>('history/' + file.id, options));
+  return { reports, turns: history.turns };
+}
+
+export function datasetTranscript(scope: DatasetScope, signal: AbortSignal) {
+  return datasetRequest<{ files: DatasetFile[]; turns: DatasetTurn[] }>('history', { headers: scopeHeaders(scope), signal });
+}
+
+export async function askDataset(question: string, active: string, language: string, scope: DatasetScope,
+  signal: AbortSignal, context?: string[], attachment?: string, analysis?: GuidedAnalysis) {
+  const plan = analysis ? {
+    dataset: active, value: '', group: '', secondValue: '', dateColumn: '', start: '', end: '',
+    filterColumn: '', filterValue: '', period: '', ...analysis,
+  } : undefined;
+  return datasetRequest<DatasetTurn>('ask', {
+    method: 'POST', signal, headers: { ...await mutationHeaders(scope, signal), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ question, active, language, context, attachment, plan }),
+  });
 }

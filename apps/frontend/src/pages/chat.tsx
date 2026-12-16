@@ -1,8 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import type { FormEvent, KeyboardEvent } from 'react';
+import type { FormEvent } from 'react';
 import { Brand } from '../components/brand';
 import { ChatWelcome } from '../components/chat-welcome';
-import { DatasetAttachment, DatasetOutput, datasetButton } from '../components/dataset-report';
+import { MarkdownContent } from '../components/markdown-content';
+import { ChatComposer } from '../components/chat-composer';
+import { ChatThread } from '../components/chat-thread';
+import { MessageActions } from '../components/message-actions';
+import { ConversationTimeline } from '../components/dataset-report';
+import { ConversationSettings } from '../components/conversation-settings';
 import { useDataset } from '../hooks/use-dataset';
 import { useChat } from '../hooks/use-chat';
 import type { Copy, Language } from '../i18n';
@@ -14,8 +19,15 @@ export function Chat({ session, copy, language, switchLanguage, onSignOut }: {
   session: Session; copy: Copy; language: Language; switchLanguage: () => void; onSignOut: () => void;
 }) {
   const chat = useChat(session.csrfToken, language, onSignOut);
-  const dataset = useDataset();
+  const dataset = useDataset(chat.active?.id, session.csrfToken);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => {
+    try { return localStorage.getItem('chatbot.sidebar.collapsed') === 'true'; }
+    catch { return false; }
+  });
+  const [settings, setSettings] = useState(false);
+  const settingsButton = useRef<HTMLButtonElement>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [searchDraft, setSearchDraft] = useState('');
   const [invalidSearch, setInvalidSearch] = useState(false);
@@ -50,6 +62,7 @@ export function Chat({ session, copy, language, switchLanguage, onSignOut }: {
   }
 
   function select(conversation: Conversation | null) {
+    if (chat.pending) return;
     if (chat.active?.id !== conversation?.id || !conversation) dataset.clear();
     setConfirmDelete(false);
     setTitleDraft(null);
@@ -99,20 +112,25 @@ export function Chat({ session, copy, language, switchLanguage, onSignOut }: {
     else setTitleError('renameFailed');
   }
 
-  function onComposerKey(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-      event.preventDefault();
-      submit();
-    }
-  }
+  const sidebarLabel = collapsed
+    ? (language === 'ar' ? 'إظهار الشريط الجانبي' : 'Show sidebar')
+    : (language === 'ar' ? 'إخفاء الشريط الجانبي' : 'Hide sidebar');
 
-  function submit() {
+  async function submit() {
     if (chat.pending || chat.loading || dataset.pending) return;
-    if (dataset.selection) void dataset.send();
-    else void chat.send();
+    if (!dataset.selection && !dataset.active) return chat.send();
+    const question = chat.draft.trim();
+    if (!dataset.selection && !question) return;
+    chat.setDraft('');
+    const sent = dataset.selection
+      ? await dataset.send(question, language, async name => (await chat.createConversation(name.slice(0, 100))).id)
+      : await dataset.ask(question, language);
+    if (sent === false) chat.setDraft(previous => previous || question);
+    requestAnimationFrame(() => chat.composer.current?.focus());
   }
 
-  return <div className="workspace" onKeyDown={(event) => { if (event.key === 'Escape' && menuOpen) closeMenu(); }}>
+  return <div className={'workspace' + (collapsed ? ' sidebar-collapsed' : '')}
+    onKeyDown={(event) => { if (event.key === 'Escape' && menuOpen) closeMenu(); }}>
     {menuOpen && <button className="scrim" tabIndex={-1} aria-hidden="true" onClick={closeMenu} />}
     <aside className={'sidebar' + (menuOpen ? ' open' : '')} id="conversation-sidebar">
       <div className="sidebar-brand">
@@ -159,10 +177,19 @@ export function Chat({ session, copy, language, switchLanguage, onSignOut }: {
     </aside>
     <main className="chat-panel" inert={menuOpen}>
       <header className={'chat-header' + (chat.active ? ' has-conversation' : '')}>
+        <button className="sidebar-toggle" type="button" aria-controls="conversation-sidebar" aria-expanded={!collapsed}
+          aria-label={sidebarLabel} title={sidebarLabel} onClick={() => {
+            setCollapsed(!collapsed);
+            try { localStorage.setItem('chatbot.sidebar.collapsed', String(!collapsed)); } catch {}
+          }}><span aria-hidden="true" /></button>
         <button ref={menuButton} className="menu-button" aria-expanded={menuOpen} aria-controls="conversation-sidebar"
           onClick={() => setMenuOpen((open) => !open)}><i className="menu-icon" aria-hidden="true" />{copy.menu}</button>
         {chat.active ? <h1 dir="auto">{chat.active.title}</h1> : <span className="header-title" dir="ltr">Chatbot Core</span>}
         <div className="header-actions">
+          <button className="language-button" type="button" ref={settingsButton}
+            disabled={chat.pending || Boolean(dataset.pending)} onClick={() => setSettings(true)}>
+            {language === 'ar' ? 'الإعدادات' : 'Settings'}
+          </button>
           {chat.active && <>
             <button ref={renameButton} className="rename-button" disabled={chat.pending || chat.loading}
               aria-expanded={editingTitle} onClick={editingTitle ? closeRename : startRename}>{copy.renameChat}</button>
@@ -193,48 +220,52 @@ export function Chat({ session, copy, language, switchLanguage, onSignOut }: {
       {confirmDelete && <div className="confirm-bar" role="group" aria-label={copy.deleteChat}>
         <span>{copy.confirmDelete}</span>
         <button className="danger" disabled={chat.pending} onClick={() => void chat.remove().then((deleted) => {
-          if (deleted) setConfirmDelete(false);
+          if (deleted) {
+            dataset.clear();
+            setConfirmDelete(false);
+          }
         })}>{copy.deleteChat}</button>
         <button onClick={() => setConfirmDelete(false)}>{copy.cancel}</button>
       </div>}
-      <div className="thread">
-        {!chat.active ? !dataset.pending && !dataset.report && <ChatWelcome title={copy.startTitle} description={copy.startIntro}
-          suggestions={copy.suggestions} disabled={chat.pending || Boolean(dataset.selection)} onSuggest={(question) => void chat.send(question)} />
-          : <section className="transcript" aria-label={chat.active.title} aria-live="polite" aria-busy={chat.loading}>
+      <ChatThread language={language} resetKey={chat.active?.id} posting={chat.sending || dataset.pending === 'upload' || dataset.pending === 'ask'}>
+        {!chat.active && !dataset.pending && !chat.sending ? <ChatWelcome title={copy.startTitle} description={copy.startIntro}
+          features={copy.features} uploadLabel={copy.uploadLabel} disabled={chat.pending}
+          onUpload={() => fileInput.current?.click()} />
+          : <section className="transcript" aria-label={chat.active?.title ?? copy.history} aria-live="polite" aria-busy={chat.loading}>
           {chat.loading && <p className="thread-status">{copy.loading}</p>}
-          {!chat.loading && !chat.sending && !chat.messages.length && <p className="thread-status">{copy.emptyChat}</p>}
+          {!chat.loading && !chat.sending && !dataset.pending && !chat.messages.length && !dataset.reports.length &&
+            <p className="thread-status">{copy.emptyChat}</p>}
           {chat.messagesCursor && <button className="load-messages" disabled={chat.pending}
             onClick={() => void chat.loadMoreMessages()}>{copy.olderMessages}</button>}
-          {chat.messages.map((message) => <article key={message.id} className={'message ' + message.role}>
+          <ConversationTimeline dataset={dataset} language={language} messages={chat.messages.map(message => ({
+            id: message.id, createdAt: message.createdAt, content: <article className={'message ' + message.role}>
             <div className="message-label">{message.role === 'user' ? copy.you : copy.assistant}</div>
-            {message.content && <p dir="auto">{message.content}</p>}
-            {message.role === 'assistant' && message.content && !chat.streaming && <div className="feedback">
+            {message.content && (message.role === 'assistant'
+              ? <MarkdownContent text={message.content} /> : <p dir="auto">{message.content}</p>)}
+            {message.role === 'assistant' && message.content && !chat.streaming && <MessageActions text={message.content} language={language}>
               <button type="button" aria-pressed={message.feedback === 1} disabled={chat.pending}
                 onClick={() => void chat.rate(message.id, 1)}>{copy.helpful}</button>
               <button type="button" aria-pressed={message.feedback === -1} disabled={chat.pending}
                 onClick={() => void chat.rate(message.id, -1)}>{copy.unhelpful}</button>
-            </div>}
-          </article>)}
+            </MessageActions>}
+          </article>,
+          }))} />
+          {chat.outgoing && <article className="message user">
+            <div className="message-label">{copy.you}</div><p dir="auto">{chat.outgoing}</p>
+          </article>}
           {chat.sending && !chat.streaming && <p className="thread-status response-status" role="status">{copy.sending}</p>}
-          <div ref={chat.bottom} />
         </section>}
-        <DatasetOutput dataset={dataset} language={language} />
-      </div>
-      <form className="composer" onSubmit={(event) => { event.preventDefault(); submit(); }}>
-        <DatasetAttachment dataset={dataset} language={language} disabled={chat.pending || chat.loading} />
-        {chat.failed && <p className="notice" role="alert">{copy.requestError}</p>}
-        <div className="compose-box">
-          <textarea ref={chat.composer} aria-label={copy.messageInput} value={chat.draft} dir="auto"
-            onChange={(event) => chat.setDraft(event.currentTarget.value)} onKeyDown={onComposerKey}
-            disabled={chat.pending || chat.loading} placeholder={copy.prompt} rows={2} maxLength={4000} />
-          {chat.streaming ? <button className="primary" type="button" onClick={chat.stopStream}>{copy.stopStream}</button>
-          : <button className="primary send-button" type="submit"
-            disabled={chat.pending || chat.loading || dataset.pending || (!dataset.selection && !chat.draft.trim())}>
-            {dataset.selection ? datasetButton(language) : copy.send}<i className="prompt-arrow" aria-hidden="true" />
-          </button>}
-        </div>
-        <p className="compose-hint">{copy.hint}</p>
-      </form>
+      </ChatThread>
+      <ChatComposer copy={copy} language={language} dataset={dataset} fileInput={fileInput} input={chat.composer}
+        draft={chat.draft} setDraft={chat.setDraft} disabled={chat.pending || chat.loading} submit={() => void submit()}
+        stop={chat.streaming ? chat.stopStream : undefined}
+        notice={chat.failed && <p className="notice" role="alert">{copy.requestError}</p>} />
     </main>
+    {settings && <ConversationSettings active={chat.active} language={language} csrf={session.csrfToken}
+      close={() => { setSettings(false); requestAnimationFrame(() => settingsButton.current?.focus()); }}
+      onChange={(id, archived) => {
+        if (archived && chat.active?.id === id) select(null);
+        void chat.searchHistory(chat.historyQuery);
+      }} />}
   </div>;
 }

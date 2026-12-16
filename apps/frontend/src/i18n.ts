@@ -13,13 +13,18 @@ const ar = {
   renameChat: 'إعادة التسمية', chatTitle: 'عنوان المحادثة', saveTitle: 'حفظ العنوان',
   invalidTitle: 'اكتب عنوانًا من 1 إلى 120 حرفًا.', renameFailed: 'تعذّر حفظ العنوان. حاول مرة أخرى.',
   noHistory: 'بتظهر محادثاتك هون.', olderChats: 'عرض محادثات أقدم', olderMessages: 'عرض رسائل أقدم',
-  startTitle: 'كيف بقدر أساعدك اليوم؟', startIntro: 'اسأل عن المشروع أو عن طريقة استخدام المساعد.',
+  startTitle: 'كيف بقدر أساعدك اليوم؟', startIntro: 'ارفع ملف واسأل عن محتواه بنفس المحادثة.',
   prompt: 'اكتب رسالتك…', messageInput: 'نص الرسالة', send: 'إرسال', sending: 'جارٍ الإرسال…',
   hint: 'Enter للإرسال · Shift + Enter لسطر جديد', you: 'أنت', assistant: 'المساعد',
   stopStream: 'إيقاف عرض الرد تدريجيًا', helpful: 'مفيد', unhelpful: 'غير مفيد',
   deleteChat: 'حذف المحادثة', confirmDelete: 'تحذف هذه المحادثة وكل رسائلها؟', cancel: 'إلغاء',
   menu: 'قائمة المحادثات', closeMenu: 'إغلاق قائمة المحادثات', emptyChat: 'اكتب رسالة لتبدأ المحادثة.',
-  suggestions: ['شو هو Chatbot Core؟', 'كيف أحذف محادثة؟', 'كيف بختار اللغة؟'],
+  uploadLabel: 'اختر ملف للبدء',
+  features: [
+    { title: 'تنظيف البيانات', description: 'راجع التكرار والقيم الناقصة ونزّل النسخة المنظّفة.' },
+    { title: 'تحليل ورسم', description: 'احسب المجاميع وقارن النتائج واعرضها برسوم.' },
+    { title: 'مستندات Markdown', description: 'اعرض المستند واسأل عن نصّه أو حلّل جداوله.' },
+  ],
 };
 
 const en: typeof ar = {
@@ -35,13 +40,18 @@ const en: typeof ar = {
   renameChat: 'Rename', chatTitle: 'Conversation title', saveTitle: 'Save title',
   invalidTitle: 'Enter a title with 1 to 120 characters.', renameFailed: 'Could not save the title. Try again.',
   noHistory: 'Your conversations will appear here.', olderChats: 'Show older conversations', olderMessages: 'Show older messages',
-  startTitle: 'How can I help today?', startIntro: 'Ask about the project or how to use the assistant.',
+  startTitle: 'How can I help today?', startIntro: 'Upload a file and ask about it in the same conversation.',
   prompt: 'Write a message…', messageInput: 'Message text', send: 'Send', sending: 'Sending…',
   hint: 'Enter to send · Shift + Enter for a new line', you: 'You', assistant: 'Assistant',
   stopStream: 'Stop streaming', helpful: 'Helpful', unhelpful: 'Unhelpful',
   deleteChat: 'Delete conversation', confirmDelete: 'Delete this conversation and all its messages?', cancel: 'Cancel',
   menu: 'Conversation menu', closeMenu: 'Close conversation menu', emptyChat: 'Write a message to start the conversation.',
-  suggestions: ['What is Chatbot Core?', 'How do I delete a chat?', 'How do I change the language?'],
+  uploadLabel: 'Choose a file to start',
+  features: [
+    { title: 'Clean data', description: 'Review duplicates and missing values, then download the cleaned data.' },
+    { title: 'Analyze and chart', description: 'Calculate totals, compare results and visualize them.' },
+    { title: 'Markdown documents', description: 'Preview the document, ask about its text or analyze its tables.' },
+  ],
 };
 
 export type Copy = typeof ar;

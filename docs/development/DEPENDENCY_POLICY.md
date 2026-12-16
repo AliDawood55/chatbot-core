@@ -11,6 +11,8 @@ Prohibited choices include Express, NestJS, Fastify, Prisma, Sequelize, TypeORM,
 
 Both packages are backend development dependencies pinned in the npm lockfile.
 
+The frontend uses pinned `react-markdown` and `remark-gfm` for CommonMark and GitHub-style tables. The private data worker uses pinned `markdown-it-py` to read Markdown table tokens. Markdown previews render React elements, keep embedded HTML as text, and suppress embedded image loading.
+
 ## Phase 02 dependency review
 
 `pg@8.23.1` is the pinned PostgreSQL driver. It supports Node.js 24, pooling, parameter binding and explicit SQL transactions. Node.js has no native PostgreSQL client. `@types/pg@8.23.1` supplies development-only declarations. Migration discovery, ordering, locking and history remain project-owned.

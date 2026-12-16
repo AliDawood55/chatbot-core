@@ -131,6 +131,20 @@ test('bilingual chat, history search and rename across desktop and mobile', { ti
     composer.getBoundingClientRect().bottom <= window.innerHeight), true);
   await page.setViewportSize({ width: 1280, height: 800 });
   const guestComposer = page.getByRole('textbox', { name: 'نص الرسالة', exact: true });
+  await page.getByText('مستندات Markdown', { exact: true }).waitFor();
+  const dimensions = () => guestComposer.evaluate(input => ({
+    clientHeight: input.clientHeight, scrollHeight: input.scrollHeight, resize: getComputedStyle(input).resize,
+  }));
+  const initialSize = await dimensions();
+  await guestComposer.fill('سطر أول\nسطر ثاني\nسطر ثالث');
+  assert.ok((await dimensions()).clientHeight > initialSize.clientHeight);
+  await guestComposer.fill('سطر طويل\n'.repeat(45));
+  const scrolled = await dimensions();
+  assert.equal(scrolled.resize, 'none');
+  assert.ok(scrolled.scrollHeight > scrolled.clientHeight);
+  assert.ok(scrolled.clientHeight <= 162);
+  await guestComposer.fill('');
+  assert.equal((await dimensions()).clientHeight, initialSize.clientHeight);
   await page.route(origin + '/api/v1/guest/replies', (route) => route.fulfill({ status: 503 }), { times: 1 });
   await guestComposer.fill('مرحبا');
   await guestComposer.press('Enter');
@@ -138,6 +152,10 @@ test('bilingual chat, history search and rename across desktop and mobile', { ti
   assert.equal(await guestComposer.inputValue(), 'مرحبا');
   await guestComposer.press('Enter');
   await page.locator('.message.assistant').waitFor();
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.getByRole('button', { name: 'نسخ الرد', exact: true }).click();
+  await page.getByText('تم النسخ', { exact: true }).waitFor();
+  assert.ok((await page.evaluate(() => navigator.clipboard.readText())).length > 0);
   if (deployedOrigin) {
     await page.locator('.guest-workspace input[type="file"]').setInputFiles({
       name: 'sales.csv', mimeType: 'text/csv',
@@ -151,6 +169,12 @@ test('bilingual chat, history search and rename across desktop and mobile', { ti
     const plot = report.locator('figure img').first();
     await plot.scrollIntoViewIfNeeded();
     await page.waitForFunction(() => document.querySelector('.dataset-chart img')?.naturalWidth > 0);
+    const viewport = page.locator('.thread');
+    await viewport.evaluate(thread => { thread.scrollTop = 0; });
+    const jump = page.getByRole('button', { name: 'انتقل لآخر المحادثة' });
+    await jump.click();
+    await jump.waitFor({ state: 'hidden' });
+    assert.ok(await viewport.evaluate(thread => thread.scrollHeight - thread.clientHeight - thread.scrollTop <= 72));
     const downloadPromise = page.waitForEvent('download');
     await report.getByRole('button', { name: 'نزّل البيانات المنظّفة' }).click();
     const download = await downloadPromise;
@@ -164,6 +188,65 @@ test('bilingual chat, history search and rename across desktop and mobile', { ti
     await report.getByText('training.csv', { exact: true }).waitFor();
     await report.getByText('تدريب الشبكة العصبية', { exact: true }).click();
     await report.getByText(/درّبت نموذج Autoencoder/).waitFor();
+    await report.getByText('اختر تحليلًا', { exact: true }).click();
+    await report.getByRole('button', { name: 'شغّل التحليل', exact: true }).click();
+    await page.getByRole('link', { name: 'نزّل رسم النتيجة', exact: true }).waitFor();
+    assert.equal(await page.locator('.dataset-answer-chart').getAttribute('alt'), 'box');
+    await page.route(origin + '/api/v1/datasets/ask', async route => {
+      const { question, attachment } = route.request().postDataJSON();
+      const clarification = question === 'لخّص المستند'
+        ? '## ملخّص\n\n**معلومة مؤكدة**\n\n[رابط غير آمن](javascript:alert%281%29)' : 'تم استلام السؤال';
+      const results = question === 'والآن احسب المتوسط' ? [{
+        name: 'caption.csv',
+        plan: { sheet: 'CSV', operation: 'mean', value: 'Amount', group: 'Store', start: '2026-01-01', end: '2026-02-01' },
+        data: { values: [{ label: '＝North|West', value: 12.5 }], statistics: {}, matched: 3, missing: 1, chart: null },
+      }] : [];
+      await route.fulfill({ json: { id: randomUUID(), question, createdAt: new Date().toISOString(),
+        answer: { clarification, results, attachment } } });
+    });
+    await page.locator('.guest-workspace input[type="file"]').setInputFiles({
+      name: 'caption.csv', mimeType: 'text/csv', buffer: Buffer.from('Store,Amount\nA,10\nB,20\n'),
+    });
+    await guestComposer.fill('احسب المجموع من الملف المرفق');
+    await guestComposer.press('Enter');
+    await page.locator('.dataset-turn .message.user').getByText('احسب المجموع من الملف المرفق', { exact: true }).waitFor();
+    await page.locator('.dataset-turn .message.assistant').getByText('تم استلام السؤال', { exact: true }).waitFor();
+    assert.equal(await guestComposer.inputValue(), '');
+    assert.equal(await page.locator('.composer .dataset-selected').count(), 0);
+    await guestComposer.fill('والآن احسب المتوسط');
+    await guestComposer.press('Enter');
+    await page.locator('.dataset-turn .message.user').getByText('والآن احسب المتوسط', { exact: true }).waitFor();
+    await page.getByText('＝North|West', { exact: true }).waitFor();
+    assert.equal(await guestComposer.inputValue(), '');
+    const sent = await page.locator('.dataset-turn .message.user').allTextContents();
+    assert.deepEqual(sent.slice(-2), ['caption.csvاحسب المجموع من الملف المرفق', 'والآن احسب المتوسط']);
+    const csvEvent = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'نزّل نتائج CSV', exact: true }).last().click();
+    const csv = await csvEvent;
+    assert.match(csv.suggestedFilename(), /^analysis-[a-f0-9]{8}\.csv$/);
+    const csvText = await readFile(await csv.path(), 'utf8');
+    assert.match(csvText, /"start_inclusive","end_exclusive"/);
+    assert.match(csvText, /"2026-01-01","2026-02-01"/);
+    assert.match(csvText, /"'＝North\|West","12\.5"/);
+    const mdEvent = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'نزّل تقرير Markdown', exact: true }).last().click();
+    const md = await mdEvent;
+    assert.match(md.suggestedFilename(), /^analysis-[a-f0-9]{8}\.md$/);
+    const mdText = await readFile(await md.path(), 'utf8');
+    assert.match(mdText, /النهاية مستثناة.*2026/);
+    assert.ok(mdText.includes('＝North\\|West | 12.5'));
+    await page.locator('.guest-workspace input[type="file"]').setInputFiles({
+      name: 'notes.md', mimeType: 'text/markdown',
+      buffer: Buffer.from('# ملاحظات التجربة\n\n**نص مهم**\n\n![remote](https://example.com/pixel.png)'),
+    });
+    await page.getByRole('button', { name: 'حلّل الملف', exact: true }).click();
+    const document = page.getByRole('region', { name: 'مستند Markdown', exact: true });
+    await document.getByRole('heading', { name: 'ملاحظات التجربة', exact: true }).waitFor();
+    assert.equal(await document.locator('img').count(), 0);
+    await guestComposer.fill('لخّص المستند');
+    await guestComposer.press('Enter');
+    await page.getByRole('heading', { name: 'ملخّص', exact: true }).waitFor();
+    assert.equal(await page.getByRole('link', { name: 'رابط غير آمن', exact: true }).count(), 0);
   }
   await page.getByRole('link', { name: 'تسجيل الدخول', exact: true }).click();
   await page.getByLabel('اسم المستخدم').fill(username);
@@ -179,6 +262,10 @@ test('bilingual chat, history search and rename across desktop and mobile', { ti
   await page.getByRole('button', { name: 'English' }).click();
   await page.getByRole('heading', { name: 'How can I help today?' }).waitFor();
   assert.equal(await page.locator('html').getAttribute('dir'), 'ltr');
+  await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Conversations' }).waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: 'Show sidebar', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Conversations' }).waitFor();
 
   if (deployedOrigin && process.env.CHATBOT_TEST_WORKBOOK) {
     await page.locator('input[type="file"]').setInputFiles({
@@ -196,6 +283,23 @@ test('bilingual chat, history search and rename across desktop and mobile', { ti
     const download = await downloadPromise;
     assert.equal(download.suggestedFilename(), 'sales.cleaned.xlsx');
     assert.equal((await readFile(await download.path())).subarray(0, 2).toString(), 'PK');
+    await page.reload();
+    await page.getByRole('navigation', { name: 'Conversations' })
+      .getByRole('button', { name: 'sales.xlsx', exact: true }).click();
+    await page.getByRole('region', { name: 'Dataset analysis report' }).waitFor();
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    const settings = page.getByRole('dialog', { name: 'Conversation settings' });
+    const exportEvent = page.waitForEvent('download');
+    await settings.getByRole('button', { name: 'Download conversation history', exact: true }).click();
+    const conversationExport = JSON.parse(await readFile(await (await exportEvent).path(), 'utf8'));
+    assert.equal(conversationExport.files[0].name, 'sales.xlsx');
+    await settings.getByRole('button', { name: 'Archive current conversation', exact: true }).click();
+    await settings.getByRole('button', { name: 'Restore', exact: true }).waitFor();
+    await page.getByRole('navigation', { name: 'Conversations' }).getByRole('button', { name: 'sales.xlsx', exact: true }).waitFor({ state: 'hidden' });
+    await settings.getByRole('button', { name: 'Restore', exact: true }).click();
+    await settings.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Conversations' }).getByRole('button', { name: 'sales.xlsx', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'New conversation', exact: true }).click();
   }
 
   const composer = page.getByRole('textbox', { name: 'Message text' });
@@ -315,7 +419,7 @@ test('bilingual chat, history search and rename across desktop and mobile', { ti
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   await page.getByRole('button', { name: 'العربية', exact: true }).click();
   assert.equal(await page.locator('html').getAttribute('dir'), 'rtl');
-  const mobileMenu = page.locator('button[aria-controls="conversation-sidebar"]');
+  const mobileMenu = page.getByRole('button', { name: 'قائمة المحادثات', exact: true });
   await mobileMenu.click();
   const arabicSearch = page.getByRole('searchbox', { name: 'البحث في المحادثات' });
   await arabicSearch.fill('محفوظة');
@@ -330,7 +434,7 @@ test('bilingual chat, history search and rename across desktop and mobile', { ti
   await page.getByRole('button', { name: 'English', exact: true }).click();
   const menu = page.getByRole('button', { name: 'Conversation menu', exact: true });
   await menu.click();
-  assert.equal(await mobileMenu.getAttribute('aria-expanded'), 'true');
+  assert.equal(await menu.getAttribute('aria-expanded'), 'true');
   const closeDrawer = page.getByRole('button', { name: 'Close conversation menu', exact: true });
   assert.equal(await closeDrawer.evaluate((button) => button === document.activeElement), true);
   assert.equal(await page.locator('.workspace main').evaluate((pane) => pane.inert), true);

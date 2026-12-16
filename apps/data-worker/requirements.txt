@@ -4,7 +4,9 @@ defusedxml==0.7.1
 et-xmlfile==2.0.0
 fonttools==4.61.1
 kiwisolver==1.4.9
+markdown-it-py==4.3.0
 matplotlib==3.10.8
+mdurl==0.1.2
 numpy==2.4.1
 openpyxl==3.1.5
 packaging==25.0

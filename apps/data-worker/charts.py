@@ -86,7 +86,10 @@ def profile(title, values):
             outliers = sum(value < low - 1.5 * spread or value > high + 1.5 * spread for value in numbers)
             summary.update(min=rounded(min(numbers)), max=rounded(max(numbers)),
                            mean=rounded(statistics.mean(numbers)), median=rounded(statistics.median(numbers)),
-                           outliers=int(outliers) if len(numbers) >= 8 else 0)
+                           outliers=int(outliers) if len(numbers) >= 8 else 0,
+                           q1=rounded(low), q3=rounded(high), iqr=rounded(high - low))
+            if len(numbers) > 1:
+                summary["std"] = rounded(statistics.stdev(numbers))
     return summary
 
 
